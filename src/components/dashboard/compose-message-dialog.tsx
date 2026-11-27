@@ -91,7 +91,7 @@ const PHONE_RE = /^[\d\s\+\-\(\)]{8,25}$/;
 const messageSchema = z.object({
   canal: z.enum(["email", "whatsapp", "ambos"]),
   recipient: z.string().optional(),
-  recipientName: z.string().optional().refine((v) => !v || v.trim().length >= 2, "Ingresá nombre y apellido"),
+  recipientName: z.string().optional().refine((v) => !v || v.trim().length >= 2, "Ingresá el nombre y apellido del destinatario"),
   recipientDni: z.string().optional().refine((v) => !v || /^\d{7,8}$/.test(v.replace(/\D/g, "")), "DNI de 7 u 8 dígitos"),
   recipientCuit: z.string().optional().refine((v) => !v || /^\d{11}$/.test(v.replace(/\D/g, "")), "CUIT de 11 dígitos"),
   recipientPhone: z.string().optional(),
@@ -948,12 +948,15 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
                 </div>
                 )}
                 <div className="grid gap-2">
-                    <Label htmlFor="recipientName">Nombre y apellido</Label>
+                    <Label htmlFor="recipientName">Nombre y apellido del destinatario</Label>
                     <Input
                         id="recipientName"
                         {...form.register("recipientName")}
                         placeholder="Juan Pérez"
                     />
+                    <p className="text-xs text-muted-foreground">
+                        A quién va el envío. Sale en el saludo y en la constancia.
+                    </p>
                     {form.formState.errors.recipientName && (
                         <p className="text-sm text-destructive">{form.formState.errors.recipientName.message}</p>
                     )}
