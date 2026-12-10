@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { onAuthStateChanged, type User as FirebaseUser } from "firebase/auth";
+import { doc, onSnapshot } from "firebase/firestore";
 import {
   Archive,
   FileEdit,
@@ -40,9 +41,10 @@ import { ComposeMessageDialog } from "@/components/dashboard/compose-message-dia
 import { UserNav } from "@/components/dashboard/user-nav";
 import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { OPEN_COMPOSE_EVENT } from "@/lib/compose-draft";
 import { useComposeDraftPending } from "@/hooks/use-compose-draft-pending";
+import { normalizeEnviosDisponibles } from "@/lib/envios";
 
 export type MailFolderNavId =
   | "inbox"
@@ -68,6 +70,25 @@ function mapAuthUserToAppUser(u: FirebaseUser | null): AppUser | null {
     lastLogin: new Date(),
     avatarUrl: u.photoURL || undefined,
     creditos: 0,
+  };
+}
+
+function mergeFirestoreUser(prev: AppUser, userData: Record<string, unknown>): AppUser {
+  const perfilRaw = userData.perfil;
+  const perfil =
+    perfilRaw && typeof perfilRaw === "object" ? (perfilRaw as Record<string, unknown>) : {};
+  return {
+    ...prev,
+    tipo: (typeof userData.tipo === "string" ? userData.tipo : prev.tipo) as AppUser["tipo"],
+    estado: (typeof userData.estado === "string" ? userData.estado : prev.estado) as AppUser["estado"],
+    creditos: normalizeEnviosDisponibles(userData.creditos ?? prev.creditos),
+    perfil: {
+      ...prev.perfil,
+      ...perfil,
+      nombre: typeof perfil.nombre === "string" ? perfil.nombre : prev.perfil.nombre,
+      verificado:
+        typeof perfil.verificado === "boolean" ? perfil.verificado : prev.perfil.verificado,
+    },
   };
 }
 
@@ -112,24 +133,90 @@ export function DashboardShell({
   const onCuentaRoute = pathname?.startsWith("/dashboard/cuenta") ?? false;
 
   const [isComposeOpen, setComposeOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [appUserInternal, setAppUserInternal] = useState<AppUser | null>(null);
+  const composeOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const appUser = syncAuthFromParent ? parentAppUser : appUserInternal;
   const hasPendingDraft = useComposeDraftPending(appUser?.uid);
 
+  const openCompose = useCallback(() => {
+    setMobileNavOpen(false);
+    if (composeOpenTimerRef.current != null) {
+      clearTimeout(composeOpenTimerRef.current);
+    }
+    // El menú lateral es un modal: si el diálogo de envío se abre encima, en el celular
+    // los toques no llegan al botón Enviar. Hay que cerrar el menú primero.
+    composeOpenTimerRef.current = setTimeout(() => {
+      setComposeOpen(true);
+      composeOpenTimerRef.current = null;
+    }, 80);
+  }, []);
+
   useEffect(() => {
-    const openCompose = () => setComposeOpen(true);
-    window.addEventListener(OPEN_COMPOSE_EVENT, openCompose);
-    return () => window.removeEventListener(OPEN_COMPOSE_EVENT, openCompose);
+    const onOpen = () => openCompose();
+    window.addEventListener(OPEN_COMPOSE_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_COMPOSE_EVENT, onOpen);
+  }, [openCompose]);
+
+  useEffect(() => {
+    return () => {
+      if (composeOpenTimerRef.current != null) {
+        clearTimeout(composeOpenTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
     if (syncAuthFromParent) return;
-    const unsub = onAuthStateChanged(auth, (u) => setAppUserInternal(mapAuthUserToAppUser(u)));
-    return () => unsub();
+    let unsubFirestore: (() => void) | undefined;
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
+      setAppUserInternal(mapAuthUserToAppUser(u));
+      unsubFirestore?.();
+      unsubFirestore = undefined;
+      if (!u?.uid) return;
+      unsubFirestore = onSnapshot(doc(db, "users", u.uid), (snapshot) => {
+        if (!snapshot.exists()) return;
+        const userData = snapshot.data() as Record<string, unknown>;
+        setAppUserInternal((prev) => (prev ? mergeFirestoreUser(prev, userData) : prev));
+      });
+    });
+    return () => {
+      unsubAuth();
+      unsubFirestore?.();
+    };
   }, [syncAuthFromParent]);
 
   const isSuspended = appUser?.estado === "suspendido";
+
+  const nuevoEnvioButton = appUser ? (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="w-full">
+            <Button
+              className="w-full h-12 text-base"
+              onClick={openCompose}
+              disabled={!!isSuspended}
+            >
+              <PenSquare className="mr-2 h-5 w-5" />
+              NUEVO ENVÍO
+            </Button>
+          </div>
+        </TooltipTrigger>
+        {isSuspended && (
+          <TooltipContent>
+            <p>Tu cuenta está suspendida. Regulariza tu pago.</p>
+          </TooltipContent>
+        )}
+      </Tooltip>
+    </TooltipProvider>
+  ) : (
+    <Button className="w-full h-12 text-base" disabled>
+      <PenSquare className="mr-2 h-5 w-5" />
+      Inicia sesión para enviar
+    </Button>
+  );
 
   const sidebarContent = (
     <>
@@ -139,34 +226,7 @@ export function DashboardShell({
         </Link>
       </div>
 
-      <div className="p-4">
-        {appUser ? (
-          <ComposeMessageDialog open={isComposeOpen} onOpenChange={setComposeOpen} user={appUser}>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="w-full">
-                    <Button className="w-full h-12 text-base" onClick={() => setComposeOpen(true)} disabled={!!isSuspended}>
-                      <PenSquare className="mr-2 h-5 w-5" />
-                      NUEVO ENVÍO
-                    </Button>
-                  </div>
-                </TooltipTrigger>
-                {isSuspended && (
-                  <TooltipContent>
-                    <p>Tu cuenta está suspendida. Regulariza tu pago.</p>
-                  </TooltipContent>
-                )}
-              </Tooltip>
-            </TooltipProvider>
-          </ComposeMessageDialog>
-        ) : (
-          <Button className="w-full h-12 text-base" disabled>
-            <PenSquare className="mr-2 h-5 w-5" />
-            Inicia sesión para enviar
-          </Button>
-        )}
-      </div>
+      <div className="p-4">{nuevoEnvioButton}</div>
 
       <nav className="flex-1 px-4 space-y-2">
         {folders.map((folder) => {
@@ -175,7 +235,11 @@ export function DashboardShell({
           if (folderNavMode === "route") {
             return (
               <Button key={folder.id} variant="ghost" className="w-full justify-start h-11 text-base" asChild>
-                <Link href="/dashboard" className="flex w-full items-center">
+                <Link
+                  href="/dashboard"
+                  className="flex w-full items-center"
+                  onClick={() => setMobileNavOpen(false)}
+                >
                   {folder.icon}
                   <span className="flex-1 text-left">{folder.label}</span>
                   {showDraftBadge && (
@@ -194,7 +258,10 @@ export function DashboardShell({
               key={folder.id}
               variant={active ? "secondary" : "ghost"}
               className="w-full justify-start h-11 text-base"
-              onClick={() => onMailFolderSelect?.(folder.id)}
+              onClick={() => {
+                setMobileNavOpen(false);
+                onMailFolderSelect?.(folder.id);
+              }}
             >
               {folder.icon}
               <span className="flex-1 text-left">{folder.label}</span>
@@ -218,7 +285,11 @@ export function DashboardShell({
           className="w-full justify-start h-11 text-base"
           asChild
         >
-          <Link href="/dashboard/contactos" className="flex w-full items-center">
+          <Link
+            href="/dashboard/contactos"
+            className="flex w-full items-center"
+            onClick={() => setMobileNavOpen(false)}
+          >
             {contactosNav.icon}
             {contactosNav.label}
           </Link>
@@ -233,7 +304,11 @@ export function DashboardShell({
           className="w-full justify-start text-base font-medium"
           asChild
         >
-          <Link href="/dashboard/cuenta" className="flex w-full items-center">
+          <Link
+            href="/dashboard/cuenta"
+            className="flex w-full items-center"
+            onClick={() => setMobileNavOpen(false)}
+          >
             <UserIcon className="mr-3 h-5 w-5" />
             Mi cuenta
           </Link>
@@ -269,7 +344,7 @@ export function DashboardShell({
       </div>
       <div className="flex flex-col bg-background min-h-screen">
         <header className="flex min-h-16 shrink-0 items-center gap-3 border-b bg-card px-3 pt-[env(safe-area-inset-top,0px)] sm:gap-4 sm:px-6">
-          <Sheet>
+          <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <SheetTrigger asChild>
               <Button variant="outline" size="icon" className="lg:hidden">
                 <Menu className="h-6 w-6" />
@@ -287,6 +362,17 @@ export function DashboardShell({
             <h1 className="font-semibold text-lg truncate">{headerTitle}</h1>
           </div>
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {appUser ? (
+              <Button
+                size="sm"
+                className="lg:hidden min-h-9"
+                onClick={openCompose}
+                disabled={!!isSuspended}
+              >
+                <PenSquare className="mr-1.5 h-4 w-4" />
+                Enviar
+              </Button>
+            ) : null}
             <ThemeToggle />
             <Link
               href="/dashboard/billetera"
@@ -318,6 +404,10 @@ export function DashboardShell({
           {children}
         </main>
       </div>
+
+      {appUser ? (
+        <ComposeMessageDialog open={isComposeOpen} onOpenChange={setComposeOpen} user={appUser} />
+      ) : null}
 
       <div className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom,1rem))] right-[max(1rem,env(safe-area-inset-right,1rem))] z-50 [&>*]:pointer-events-auto">
         <Link

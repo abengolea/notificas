@@ -432,9 +432,7 @@ export function ContactosPageComponent({ layout = "standalone" }: { layout?: "st
               creditos: 0,
             }}
             initialContact={contactoSeleccionado ? { email: contactoSeleccionado.email, nombre: contactoSeleccionado.nombre, telefono: contactoSeleccionado.telefono } : undefined}
-          >
-            <div />
-          </ComposeMessageDialog>
+          />
 
           {/* Diálogo de historial */}
           {contactoHistorial && (

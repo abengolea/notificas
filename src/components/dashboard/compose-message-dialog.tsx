@@ -270,6 +270,7 @@ function RichTextEditor({ value, disabled, onChange, onBlur }: RichTextEditorPro
                     ref={editorRef}
                     role="textbox"
                     aria-multiline="true"
+                    data-compose-editor="true"
                     contentEditable={!disabled}
                     suppressContentEditableWarning
                     className="max-h-[min(320px,38vh)] min-h-[200px] overflow-y-auto rounded-b-md px-3 py-3 text-sm leading-6 outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:text-lg [&_h3]:font-semibold [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-6"
@@ -286,18 +287,22 @@ function RichTextEditor({ value, disabled, onChange, onBlur }: RichTextEditorPro
     );
 }
 
-export function ComposeMessageDialog({ children, open, onOpenChange, user, initialContact, orgId }: { children: React.ReactNode, open: boolean, onOpenChange: (open: boolean) => void, user: User, initialContact?: { email: string, nombre?: string, telefono?: string }, orgId?: string }) {
+const COMPOSE_FORM_ID = "compose-certified-message";
+
+export function ComposeMessageDialog({ children, open, onOpenChange, user, initialContact, orgId }: { children?: React.ReactNode, open: boolean, onOpenChange: (open: boolean) => void, user: User, initialContact?: { email: string, nombre?: string, telefono?: string }, orgId?: string }) {
     const [isSending, setIsSending] = useState(false);
     const [artEnabled, setArtEnabled] = useState(false);
     const [orgWaTemplate, setOrgWaTemplate] = useState<SavedWaTemplate | null>(null);
     const [orgWaChoiceReady, setOrgWaChoiceReady] = useState(false);
     const [orgCreditos, setOrgCreditos] = useState<number | null>(null);
+    const [userCreditos, setUserCreditos] = useState<number | null>(null);
     const [orgNombre, setOrgNombre] = useState("");
     const [selectedFiles, setSelectedFiles] = useState<SelectedAttachment[]>([]);
     const isExecutingRef = useRef(false);
     const currentExecutionIdRef = useRef<string | null>(null);
     const skipDraftSaveRef = useRef(false);
     const showDraftSavedToastRef = useRef(false);
+    const saldoRef = useRef(0);
     const { toast } = useToast();
     const form = useForm<MessageFormValues>({
         resolver: zodResolver(messageSchema),
@@ -321,8 +326,12 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
     const creditsNeeded = creditsRequiredForIndividualSend(canal);
     const saldo = orgId
         ? normalizeEnviosDisponibles(orgCreditos)
-        : normalizeEnviosDisponibles(user.creditos);
+        : normalizeEnviosDisponibles(userCreditos ?? user.creditos);
+    const waitingSaldo = orgId
+        ? orgCreditos === null
+        : userCreditos === null && normalizeEnviosDisponibles(user.creditos) <= 0;
     const canAfford = canAffordCredits(saldo, creditsNeeded);
+    saldoRef.current = saldo;
     const needsEmail = canal === "email" || canal === "ambos";
     const needsPhone = canal === "whatsapp" || canal === "ambos";
     const isSuspended = user.estado === 'suspendido';
@@ -347,6 +356,23 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
         );
         return () => unsub();
     }, [orgId]);
+
+    useEffect(() => {
+        if (orgId || !user.uid) {
+            setUserCreditos(null);
+            return;
+        }
+        const unsub = onSnapshot(
+            doc(db, "users", user.uid),
+            (snap) => {
+                setUserCreditos(normalizeEnviosDisponibles(snap.data()?.creditos));
+            },
+            () => {
+                setUserCreditos(0);
+            },
+        );
+        return () => unsub();
+    }, [orgId, user.uid]);
 
     useEffect(() => {
         if (!orgId) {
@@ -376,6 +402,16 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
 
         void persistirContactoDestinatario(user.uid, email, phone || undefined);
     }, [form, user.uid]);
+
+    const flushRichTextToForm = useCallback(() => {
+        const editor = document.querySelector("[data-compose-editor='true']");
+        if (!(editor instanceof HTMLElement)) return;
+        const sanitized = sanitizeRichTextHtml(editor.innerHTML);
+        form.setValue("content", stripRichTextToPlainText(sanitized) ? sanitized : "", {
+            shouldDirty: true,
+            shouldValidate: form.formState.isSubmitted,
+        });
+    }, [form]);
 
     const saveDraftFromForm = useCallback((): boolean => {
         if (!user.uid) return false;
@@ -509,7 +545,7 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
         }
 
         const sendCredits = creditsRequiredForIndividualSend(data.canal);
-        if (!canAffordCredits(saldo, sendCredits)) {
+        if (!canAffordCredits(saldoRef.current, sendCredits)) {
             toast({
                 title: sendCredits > 1 ? "Necesitás 2 envíos" : "Sin envíos",
                 description: sendCredits > 1
@@ -775,17 +811,35 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
         }
     }, [isSuspended, toast, user, handleOpenChange, form, selectedFiles, orgId, artEnabled, orgWaTemplate, orgWaChoiceReady]);
 
-    const composeActions = (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => handleOpenChange(false)}>
+    const composeActions = (layout: "header" | "footer") => (
+        <div
+            className={
+                layout === "header"
+                    ? "hidden lg:flex shrink-0 flex-wrap items-center justify-end gap-2"
+                    : "flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end"
+            }
+        >
+            <Button
+                type="button"
+                variant="ghost"
+                className={layout === "footer" ? "min-h-11 w-full sm:min-h-9 sm:w-auto" : "min-h-9"}
+                onClick={() => handleOpenChange(false)}
+            >
                 Cancelar
             </Button>
-            <Button type="submit" size="sm" disabled={isSending || isSuspended || !canAfford}>
+            <Button
+                type="submit"
+                form={COMPOSE_FORM_ID}
+                className={layout === "footer" ? "min-h-11 w-full sm:min-h-9 sm:w-auto" : "min-h-9"}
+                disabled={isSending || isSuspended || waitingSaldo || !canAfford}
+            >
                 {isSending ? (
                     <>
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                         Enviando...
                     </>
+                ) : waitingSaldo ? (
+                    "Consultando saldo…"
                 ) : (
                     <>
                         <PenSquare className="mr-2 h-4 w-4" />
@@ -802,15 +856,26 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        {children}
-      </DialogTrigger>
+      {children ? <DialogTrigger asChild>{children}</DialogTrigger> : null}
       <DialogContent
-        className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 top-[4vh] translate-y-0 sm:top-[50%] sm:translate-y-[-50%] sm:w-full"
+        className="flex max-h-[min(92dvh,100%)] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 overflow-hidden p-0 top-[max(0.5rem,env(safe-area-inset-top,0px))] translate-y-0 sm:top-[50%] sm:translate-y-[-50%] sm:w-full"
+        onOpenAutoFocus={(event) => {
+          if (typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches) {
+            event.preventDefault();
+          }
+        }}
         onInteractOutside={() => {
           showDraftSavedToastRef.current = true;
         }}
       >
+        <form
+            id={COMPOSE_FORM_ID}
+            onSubmit={(event) => {
+                flushRichTextToForm();
+                void form.handleSubmit(onSubmit)(event);
+            }}
+            className="flex max-h-[min(92dvh,100%)] min-h-0 flex-1 flex-col overflow-hidden"
+        >
         <DialogHeader className="shrink-0 space-y-3 border-b px-6 py-4 pr-12">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-1 text-left">
@@ -819,10 +884,9 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
                 Elegí email, WhatsApp o ambos. Este mensaje se certifica en la blockchain de Polygon.
               </DialogDescription>
             </div>
-            {composeActions}
+            {composeActions("header")}
           </div>
         </DialogHeader>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
             <fieldset disabled={isSuspended} className="space-y-4">
                 <div className="grid gap-2">
@@ -862,7 +926,10 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
                             </p>
                         </div>
                     )}
-                    {!canAfford && canal !== "ambos" && (
+                    {waitingSaldo && (
+                        <p className="text-sm text-muted-foreground">Consultando tus envíos disponibles…</p>
+                    )}
+                    {!waitingSaldo && !canAfford && canal !== "ambos" && (
                         <p className="text-sm text-destructive">No tenés envíos suficientes para enviar.</p>
                     )}
                 </div>
@@ -1060,15 +1127,15 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
             </fieldset>
             </div>
 
-            <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-3 sm:justify-end">
-                {composeActions}
+            <DialogFooter className="shrink-0 gap-2 border-t bg-background px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex-row justify-end">
+                {composeActions("footer")}
             </DialogFooter>
-        </form>
-         {isSuspended && (
+        {isSuspended && (
             <div className="shrink-0 border-t px-6 py-3 text-center text-sm text-destructive bg-destructive/10">
                 Tu cuenta está suspendida. No puedes enviar nuevos mensajes.
             </div>
         )}
+        </form>
       </DialogContent>
     </Dialog>
   )
