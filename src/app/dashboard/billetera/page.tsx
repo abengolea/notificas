@@ -1,16 +1,13 @@
 'use client';
 
-import { UserNav } from '@/components/dashboard/user-nav';
 import WalletClient from '@/components/dashboard/wallet-client';
+import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { normalizeEnviosDisponibles } from '@/lib/envios';
-import { Logo } from '@/components/logo';
 import { mockUser } from '@/lib/mock-data';
 import { getPlans } from '@/lib/plans';
 import { auth, db } from '@/lib/firebase';
 import { onAuthStateChanged, type User as FirebaseAuthUser } from 'firebase/auth';
 import { collection, query, where, onSnapshot, doc } from 'firebase/firestore';
-import Link from 'next/link';
-import { Button } from '@/components/ui/button';
 import { useState, useEffect } from 'react';
 import type { User as AppUser, Plan, Transaccion } from '@/lib/types';
 
@@ -110,48 +107,29 @@ export default function BilleteraPage() {
         };
     }, [appUser?.uid]);
 
-    if (loading) {
-        return (
-            <div className="flex min-h-screen w-full flex-col bg-muted/40">
-                <header className="sticky top-0 flex h-16 items-center gap-4 border-b bg-background px-6">
-                    <Link href="/" className="flex items-center gap-2 font-semibold">
-                        <Logo className="h-8 w-auto" />
-                        <span className="font-bold">Notificas</span>
-                    </Link>
-                </header>
-                <main className="flex-1 p-4 sm:p-6 flex items-center justify-center">
-                    <div className="text-center">
-                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
-                        <p>Cargando billetera...</p>
-                    </div>
-                </main>
+    const inner = loading ? (
+        <div className="flex min-h-[40vh] items-center justify-center">
+            <div className="text-center">
+                <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-b-2 border-primary"></div>
+                <p>Cargando billetera...</p>
             </div>
-        );
-    }
+        </div>
+    ) : (
+        <WalletClient
+            user={appUser || mockUser}
+            transactions={transactions}
+            planes={planes}
+        />
+    );
 
     return (
-        <div className="flex min-h-screen w-full flex-col bg-muted/40">
-            <header className="sticky top-0 flex h-16 items-center gap-4 border-b bg-background px-6">
-                <Link href="/" className="flex items-center gap-2 font-semibold">
-                    <Logo className="h-8 w-auto" />
-                    <span className="font-bold">Notificas</span>
-                </Link>
-                <div className="flex w-full flex-1 items-center justify-end gap-3">
-                    <Button asChild variant="outline">
-                        <Link href="/dashboard">
-                            Volver al Dashboard
-                        </Link>
-                    </Button>
-                    {appUser ? <UserNav user={appUser} /> : null}
-                </div>
-            </header>
-            <main className="flex-1 p-4 sm:p-6">
-                <WalletClient 
-                    user={appUser || mockUser} 
-                    transactions={transactions}
-                    planes={planes}
-                />
-            </main>
-        </div>
+        <DashboardShell
+            headerTitle="Billetera"
+            folderNavMode="route"
+            syncAuthFromParent
+            parentAppUser={appUser}
+        >
+            {inner}
+        </DashboardShell>
     );
 }

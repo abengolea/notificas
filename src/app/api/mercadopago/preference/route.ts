@@ -7,6 +7,7 @@ import {
   discountedListPrice,
   resolveColegioDiscountForEmail,
 } from '@/lib/colegio-discount-server';
+import { checkoutPlanFromDocs } from '@/lib/plan-catalog';
 
 export async function POST(request: NextRequest) {
   try {
@@ -56,11 +57,17 @@ export async function POST(request: NextRequest) {
     const db = getAdminDb();
 
     const planSnap = await db.collection('plans').doc(planId).get();
-    if (!planSnap.exists) {
-      return NextResponse.json({ error: 'Plan no encontrado' }, { status: 404 });
-    }
-
-    const planData = planSnap.data();
+    const individualSnap =
+      planId === 'pack2' && !planSnap.exists
+        ? await db.collection('plans').doc('individual').get()
+        : null;
+    const planData = checkoutPlanFromDocs({
+      planId,
+      stored: planSnap.exists ? (planSnap.data() as Record<string, unknown>) : null,
+      individualStored: individualSnap?.exists
+        ? (individualSnap.data() as Record<string, unknown>)
+        : null,
+    });
     if (!planData?.nombre || planData.precio == null || planData.creditos == null) {
       return NextResponse.json({ error: 'Plan no encontrado' }, { status: 404 });
     }

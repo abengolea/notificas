@@ -69,6 +69,7 @@ import {
     stripRichTextToPlainText,
 } from "@/lib/rich-text";
 import { usesNotificasDefaultTemplate, WA_DEFAULT_TEMPLATE_NAME, WA_TEMPLATE_DEFAULT_VARS } from "@/lib/wa-template-fields";
+import { EnviosSaldoCallout } from "@/components/dashboard/envios-saldo-callout";
 import { buildCampaignMailHtml, CAMPAIGN_MAILBOX_MODE, campaignBodyToHtmlFragment } from "@/lib/campaign-email-html";
 import {
   DEFAULT_MESSAGE_KIND,
@@ -889,6 +890,9 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
         </DialogHeader>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
             <fieldset disabled={isSuspended} className="space-y-4">
+                {!orgId && !waitingSaldo ? (
+                    <EnviosSaldoCallout saldo={saldo} needed={creditsNeeded} onlyIfBlocked />
+                ) : null}
                 <div className="grid gap-2">
                     <Label>Canal de envío</Label>
                     <div className="grid grid-cols-3 gap-2">
@@ -929,7 +933,7 @@ export function ComposeMessageDialog({ children, open, onOpenChange, user, initi
                     {waitingSaldo && (
                         <p className="text-sm text-muted-foreground">Consultando tus envíos disponibles…</p>
                     )}
-                    {!waitingSaldo && !canAfford && canal !== "ambos" && (
+                    {orgId && !waitingSaldo && !canAfford && canal !== "ambos" && (
                         <p className="text-sm text-destructive">No tenés envíos suficientes para enviar.</p>
                     )}
                 </div>

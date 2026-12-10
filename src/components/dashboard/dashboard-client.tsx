@@ -20,6 +20,7 @@ import {
 
 import type { User as AppUser } from '@/lib/types';
 import { normalizeEnviosDisponibles } from '@/lib/envios';
+import { EnviosSaldoCallout } from '@/components/dashboard/envios-saldo-callout';
 import { isSyntheticCampaignEmail } from '@/lib/parse-campaign-csv';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -554,6 +555,14 @@ export default function DashboardClient({
                 </div>
               )}
           
+          {!embed && appUser && normalizeEnviosDisponibles(appUser.creditos) <= 0 ? (
+            <EnviosSaldoCallout
+              saldo={normalizeEnviosDisponibles(appUser.creditos)}
+              needed={2}
+              walletHref={walletHref}
+            />
+          ) : null}
+
           <div className="flex flex-col md:flex-row md:items-center md:justify-between space-y-4 md:space-y-0">
             <h1 className="text-balance text-xl font-semibold sm:text-2xl">
               {folders.find((f) => f.id === selectedFolder)?.label}{' '}
@@ -608,6 +617,11 @@ export default function DashboardClient({
           </div>
 
           <div className="space-y-3 md:hidden">
+            {filteredMessages.length === 0 ? (
+              <div className="rounded-lg border bg-muted/30 px-4 py-8 text-center text-sm text-muted-foreground">
+                Todavía no hay notificaciones en esta carpeta.
+              </div>
+            ) : null}
             {filteredMessages.map((message) => {
               const messageType = 'Comunicación';
               const statusVariant =
@@ -676,6 +690,13 @@ export default function DashboardClient({
                 </TableRow>
               </TableHeader>
               <TableBody>
+                {filteredMessages.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">
+                      Todavía no hay notificaciones en esta carpeta.
+                    </TableCell>
+                  </TableRow>
+                ) : null}
                 {filteredMessages.map((message) => {
                   const messageType = 'Comunicación';
                   return (

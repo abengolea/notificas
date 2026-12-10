@@ -10,7 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { Gift, Package, TrendingUp, CreditCard, Loader2, History, RefreshCw, Download } from 'lucide-react';
+import { Gift, Package, TrendingUp, CreditCard, Loader2, History, RefreshCw, Download, Layers } from 'lucide-react';
+import { PACK2_PLAN_ID, recommendedPlanIdForNeed } from '@/lib/plan-catalog';
+import { cn } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { clienteDescuentoLista, COLEGIO_NOMBRE_FALLBACK_CLIENT } from '@/lib/colegio-discount-client';
@@ -25,6 +27,7 @@ interface WalletClientProps {
 
 const planIcons: Partial<Record<Plan['id'], React.ReactNode>> = {
     individual: <Gift className="h-8 w-8 text-primary" />,
+    [PACK2_PLAN_ID]: <Layers className="h-8 w-8 text-primary" />,
     pack10: <Package className="h-8 w-8 text-primary" />,
     ilimitado: <TrendingUp className="h-8 w-8 text-primary" />,
 }
@@ -45,6 +48,11 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
   const searchParams = useSearchParams();
   const initialTab =
     searchParams.get('tab') === 'movimientos' ? 'movimientos' : 'comprar';
+  const needParam = Number(searchParams.get('need') || '');
+  const recommendedPlanId = recommendedPlanIdForNeed(
+    Number.isFinite(needParam) ? needParam : 0,
+    typeof user.creditos === 'number' ? user.creditos : 0,
+  );
   const [loadingPlan, setLoadingPlan] = useState<Plan['id'] | null>(null);
   const [syncOpId, setSyncOpId] = useState('');
   const [syncLoading, setSyncLoading] = useState(false);
@@ -465,13 +473,6 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Billetera</h1>
-        <p className="text-sm text-muted-foreground sm:text-base">
-          Saldo siempre arriba; elegí una sección para comprar, ver movimientos o sincronizar un pago.
-        </p>
-      </div>
-
       <div className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -507,8 +508,13 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
             <CardHeader>
               <CardTitle>Comprar envíos</CardTitle>
               <CardDescription>
-                Elegí un plan; el cobro es seguro con Mercado Pago.
+                Email o WhatsApp consumen 1 envío. Las dos vías juntas, 2 — en una sola compra.
               </CardDescription>
+              {recommendedPlanId === PACK2_PLAN_ID ? (
+                <p className="mt-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+                  Para mandar por email y WhatsApp juntos, comprá <strong>2 envíos</strong> de una vez.
+                </p>
+              ) : null}
               {!colegioBannerLoading && colegioEligible && colegioPct > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
                   <Badge variant="secondary" className="bg-primary/15 text-primary hover:bg-primary/20">
@@ -548,8 +554,16 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
                     : list;
                 const showStrike = colegioEligible && colegioPct > 0 && effective < list;
 
+                const isRecommended = recommendedPlanId === plan.id;
+
                 return (
-                  <Card key={plan.id} className="flex flex-col text-center">
+                  <Card
+                    key={plan.id}
+                    className={cn(
+                      "flex flex-col text-center",
+                      isRecommended && "ring-2 ring-primary shadow-md",
+                    )}
+                  >
                     <CardHeader className="pb-2 pt-4">
                       <div className="mx-auto mb-2 w-fit rounded-full bg-primary/10 p-3">
                         {planIcons[plan.id as keyof typeof planIcons] ?? (
@@ -557,6 +571,9 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
                         )}
                       </div>
                       <CardTitle className="text-lg sm:text-xl">{plan.nombre}</CardTitle>
+                      {isRecommended ? (
+                        <p className="text-xs font-medium text-primary">Recomendado para este envío</p>
+                      ) : null}
                     </CardHeader>
                     <CardContent className="flex-1 pb-2">
                       <p className="mb-2 text-2xl font-bold sm:text-3xl">
@@ -582,7 +599,8 @@ export default function WalletClient({ user, transactions, planes }: WalletClien
                           </>
                         ) : (
                           <>
-                            <CreditCard className="mr-2 h-4 w-4" /> Pagar con Mercado Pago
+                            <CreditCard className="mr-2 h-4 w-4" />
+                            {plan.creditos === 2 ? "Comprar 2 envíos" : "Pagar con Mercado Pago"}
                           </>
                         )}
                       </Button>

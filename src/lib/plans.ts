@@ -1,60 +1,22 @@
 import { db } from './firebase';
 import { collection, doc, setDoc } from 'firebase/firestore';
+import {
+  defaultPlans,
+  ensurePack2Plan,
+  type CatalogPlan,
+} from './plan-catalog';
 
-export interface Plan {
-  id: string;
-  nombre: string;
-  descripcion: string;
-  precio: number;
-  creditos: number;
-  type: 'unitario' | 'pack' | 'suscripcion';
-  activo: boolean;
-  orden: number;
-}
-
-// Planes por defecto
-export const defaultPlans: Plan[] = [
-  {
-    id: 'individual',
-    nombre: 'Individual',
-    descripcion: '1 envío para notificación certificada',
-    precio: 500,
-    creditos: 1,
-    type: 'unitario',
-    activo: true,
-    orden: 1
-  },
-  {
-    id: 'pack10',
-    nombre: 'Pack 10',
-    descripcion: '10 envíos con descuento del 20%',
-    precio: 4000,
-    creditos: 10,
-    type: 'pack',
-    activo: true,
-    orden: 2
-  },
-  {
-    id: 'pack50',
-    nombre: 'Pack 50',
-    descripcion: '50 envíos con descuento del 30%',
-    precio: 17500,
-    creditos: 50,
-    type: 'pack',
-    activo: true,
-    orden: 3
-  },
-  {
-    id: 'pack100',
-    nombre: 'Pack 100',
-    descripcion: '100 envíos con descuento del 40%',
-    precio: 30000,
-    creditos: 100,
-    type: 'pack',
-    activo: true,
-    orden: 4
-  }
-];
+export type { CatalogPlan };
+export type Plan = CatalogPlan;
+export {
+  PACK2_PLAN_ID,
+  defaultPlans,
+  buildPack2Plan,
+  ensurePack2Plan,
+  findListedPlan,
+  recommendedPlanIdForNeed,
+  unitPriceFromPlans,
+} from './plan-catalog';
 
 // Función para inicializar los planes en Firestore
 export async function initializePlans() {
@@ -80,8 +42,8 @@ export async function initializePlans() {
 // Función para obtener planes desde Firestore
 export async function getPlans(): Promise<Plan[]> {
   try {
-    const { collection, getDocs, query, where } = await import('firebase/firestore');
-    const plansRef = collection(db, 'plans');
+    const { collection: col, getDocs, query, where } = await import('firebase/firestore');
+    const plansRef = col(db, 'plans');
     const q = query(
       plansRef,
       where('activo', '==', true)
@@ -90,17 +52,13 @@ export async function getPlans(): Promise<Plan[]> {
     const querySnapshot = await getDocs(q);
     const plans: Plan[] = [];
     
-    querySnapshot.forEach((doc) => {
-      plans.push({ id: doc.id, ...doc.data() } as Plan);
+    querySnapshot.forEach((docSnap) => {
+      plans.push({ id: docSnap.id, ...docSnap.data() } as Plan);
     });
     
-    // Ordenar localmente por orden
-    plans.sort((a, b) => (a.orden || 0) - (b.orden || 0));
-    
-    return plans;
+    return ensurePack2Plan(plans.length ? plans : defaultPlans);
   } catch (error) {
     console.error('❌ Error obteniendo planes:', error);
-    // Retornar planes por defecto si hay error
-    return defaultPlans;
+    return ensurePack2Plan(defaultPlans);
   }
 }

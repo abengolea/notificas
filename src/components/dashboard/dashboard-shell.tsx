@@ -375,14 +375,24 @@ export function DashboardShell({
             ) : null}
             <ThemeToggle />
             <Link
-              href="/dashboard/billetera"
-              className="inline-flex md:hidden items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 min-h-9 shrink-0"
-              aria-label={`Billetera, ${appUser?.creditos ?? 0} envíos disponibles`}
+              href={(appUser?.creditos ?? 0) < 2 ? "/dashboard/billetera?need=2" : "/dashboard/billetera"}
+              className={`inline-flex md:hidden items-center gap-2 rounded-lg border px-2.5 py-1.5 min-h-9 shrink-0 ${
+                (appUser?.creditos ?? 0) <= 0
+                  ? "border-primary/40 bg-primary/10"
+                  : "bg-muted"
+              }`}
+              aria-label={
+                (appUser?.creditos ?? 0) <= 0
+                  ? "Comprar envíos"
+                  : `Billetera, ${appUser?.creditos ?? 0} envíos disponibles`
+              }
             >
               <Wallet className="h-4 w-4 text-primary shrink-0" />
               <div className="flex flex-col items-start leading-none gap-0.5 min-w-[2.75rem]">
                 <span className="text-[10px] text-muted-foreground uppercase tracking-wide">Envíos</span>
-                <span className="font-bold tabular-nums text-sm text-primary">{appUser?.creditos ?? 0}</span>
+                <span className="font-bold tabular-nums text-sm text-primary">
+                  {(appUser?.creditos ?? 0) <= 0 ? "Comprar" : appUser?.creditos}
+                </span>
               </div>
             </Link>
             <div className="hidden md:flex items-center gap-3 p-3 bg-muted rounded-lg border">

@@ -33,6 +33,64 @@ export function canAffordCredits(available: unknown, needed: number): boolean {
   return normalizeEnviosDisponibles(available) >= Math.max(0, Math.floor(needed));
 }
 
+/** Cuántos envíos conviene comprar ahora (1 o 2) para cubrir el envío. */
+export function walletPurchaseNeed(saldo: unknown, creditsNeeded: number): 0 | 1 | 2 {
+  const available = normalizeEnviosDisponibles(saldo);
+  const needed = Math.max(0, Math.floor(creditsNeeded));
+  if (available >= needed) return 0;
+  const missing = needed - available;
+  if (needed >= 2 && available === 0) return 2;
+  return missing >= 2 ? 2 : 1;
+}
+
+export function walletHrefForNeed(need: 0 | 1 | 2, base = "/dashboard/billetera"): string {
+  if (need <= 0) return base;
+  const join = base.includes("?") ? "&" : "?";
+  return `${base}${join}need=${need}`;
+}
+
+export type IndividualSaldoCallout = {
+  kind: "ok" | "empty" | "short";
+  title: string;
+  body: string;
+  need: 0 | 1 | 2;
+};
+
+/** Cartel para particulares: no dejes redactar a ciegas si no hay saldo. */
+export function individualSaldoCallout(
+  saldo: unknown,
+  creditsNeeded: number,
+): IndividualSaldoCallout {
+  const available = normalizeEnviosDisponibles(saldo);
+  const needed = Math.max(1, Math.floor(creditsNeeded));
+  const need = walletPurchaseNeed(available, needed);
+  if (available >= needed) {
+    return {
+      kind: "ok",
+      title: available === 1 ? "Te queda 1 envío" : `Te quedan ${available.toLocaleString("es-AR")} envíos`,
+      body: "Cada vía (email o WhatsApp) consume 1 envío. Las dos juntas, 2.",
+      need: 0,
+    };
+  }
+  if (available <= 0) {
+    return {
+      kind: "empty",
+      title: "Todavía no tenés envíos",
+      body: "Cada notificación certificada consume 1 envío. Email y WhatsApp juntos consumen 2, y se compran de una sola vez. El texto se guarda en borradores.",
+      need,
+    };
+  }
+  return {
+    kind: "short",
+    title: needed > 1 ? "Este envío consume 2 envíos" : "No te alcanza el saldo",
+    body:
+      available === 1
+        ? "Te queda 1 envío y las dos vías se cobran como 2. Comprá el que falta, o 2 juntos."
+        : `Te ${available === 1 ? "queda 1 envío" : `quedan ${available.toLocaleString("es-AR")} envíos`} y este mensaje necesita ${needed}.`,
+    need,
+  };
+}
+
 export type EmpresaMassSendSaldoMessage = {
   empty: boolean;
   title: string;

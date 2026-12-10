@@ -5,7 +5,10 @@ import {
   creditsRequiredForMailDoc,
   creditsRequiredForNotification,
   empresaMassSendSaldoMessage,
+  individualSaldoCallout,
   normalizeEnviosDisponibles,
+  walletHrefForNeed,
+  walletPurchaseNeed,
 } from "./envios";
 
 test("normalizeEnviosDisponibles no deja saldo negativo", () => {
@@ -37,4 +40,26 @@ test("saldo positivo dice cuántos envíos hay para el masivo", () => {
   assert.match(uno.title, /1 envío/);
   const muchos = empresaMassSendSaldoMessage(1500);
   assert.match(muchos.title, /1\.500 envíos|1,500 envíos/);
+});
+
+test("un usuario nuevo compra 2 envíos de una vez para las dos vías", () => {
+  assert.equal(walletPurchaseNeed(0, 2), 2);
+  assert.equal(walletPurchaseNeed(0, 1), 1);
+  assert.equal(walletPurchaseNeed(1, 2), 1);
+  assert.equal(walletPurchaseNeed(2, 2), 0);
+  assert.equal(walletHrefForNeed(2), "/dashboard/billetera?need=2");
+});
+
+test("el cartel de particulares avisa antes de redactar si no hay saldo", () => {
+  const empty = individualSaldoCallout(0, 1);
+  assert.equal(empty.kind, "empty");
+  assert.match(empty.title, /Todavía no tenés envíos/);
+  assert.equal(empty.need, 1);
+
+  const dual = individualSaldoCallout(0, 2);
+  assert.equal(dual.need, 2);
+
+  const short = individualSaldoCallout(1, 2);
+  assert.equal(short.kind, "short");
+  assert.equal(short.need, 1);
 });
